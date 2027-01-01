@@ -14,10 +14,16 @@
   let visibleMonthStart = null;
   let lastMonthQuery = '';
   let showAllSearchResults = false;
+  let lastSearchMarkup = '';
   let nextDaysSiteFilter = null;
   let calendarPickerOpen = false;
 
   const $ = (id) => document.getElementById(id);
+  const pastFilterKey = 'oncall:hide-past-shifts';
+  const hidePast = $('hide-past-shifts');
+  hidePast.checked = true;
+  try { hidePast.checked = localStorage.getItem(pastFilterKey) !== 'false'; } catch {}
+
   const ui = {
     network: $('network-state'), updated: $('updated-label'), updatedPill: document.querySelector('.updated-pill'),
     todayLabel: $('today-label'), currentDate: $('current-date-heading'),
@@ -366,19 +372,30 @@
   });
 
   function renderMonth() {
-    const today = todayKey();
+    const clock = londonClock();
+    const today = clock.day;
     const end = lookaheadEnd(today);
     const start = calendarRangeStart(end);
     const query = ui.search.value.trim().toLowerCase();
     if (query !== lastMonthQuery) showAllSearchResults = false;
     lastMonthQuery = query;
-    ui.clearSearch.hidden = ui.searchResults.hidden = !query;
+    ui.clearSearch.hidden = ui.searchResults.hidden = $('search-options').hidden = !query;
     ui.nextDaysList.hidden = Boolean(query);
     if (!ui.monthView.hidden) ui.currentDate.textContent = query ? 'Search rota' : 'Next 30 days';
     if (query) {
+      const first = hidePast.checked ? rotaDay(clock) : start;
+      // Overnight cover belongs to the previous row, with minutes measured past midnight.
+      const cutoff = first === clock.day ? clock.minute : clock.minute + 1440;
       const matches = [];
-      for (let day = start; day <= end; day = addDays(day, 1)) {
-        if (dayMatchesSearch(day, query, today)) matches.push(day);
+      const sites = sitesShown();
+      for (let day = first; day <= end; day = addDays(day, 1)) {
+        const entries = sites.flatMap(trust => {
+          const row = findOnDate(trust, day);
+          if (!row) return [];
+          const roles = searchRoles(row, hidePast.checked && day === first ? cutoff : null);
+          return roles.length ? [{ trust, roles }] : [];
+        });
+        if (entries.length && dayMatchesSearch(day, query, today, entries)) matches.push({ day, entries });
       }
       renderSearchResults(query, matches);
     }
@@ -525,7 +542,22 @@
     }
   });
 
-  function dayMatchesSearch(day, query, start) {
+  // Match and display the same shifts. Do not change the underlying full-day rota.
+  function searchRoles(row, cutoff) {
+    const roles = [...row.registrars, ...row.consultants].filter(role => !missingRotaValue(role.value));
+    if (cutoff === null) return roles;
+    return roles.flatMap(role => {
+      const parts = cover.segments(role.value, role.label);
+      const remaining = parts.filter(part => part.to > cutoff);
+      if (!remaining.length) return [];
+      // An unparseable entry may still be relevant. Keep its wording and flag it for checking.
+      if (parts.length === 1 && parts[0].check) return [{ ...role, value: cover.check + ': ' + role.value }];
+      if (parts.length === 1 && parts[0].name === safeText(role.value)) return [role];
+      return remaining.map(part => ({ label: role.label + ' ' + cover.timing(part), value: part.name }));
+    });
+  }
+
+  function dayMatchesSearch(day, query, start, entries) {
     if (query === 'today') return day === start;
     if (query === 'tomorrow') return day === addDays(start, 1);
     if (dateKey(query) === day) return true;
@@ -534,10 +566,8 @@
       const date = keyToDate(day);
       return date.getUTCDate() === Number(shortNumeric[1]) && date.getUTCMonth() + 1 === Number(shortNumeric[2]);
     }
-    const text = `${dateLabel(day)} ${sitesShown().map((trust) => {
-      const row = findOnDate(trust, day);
-      return [...(row?.registrars || []), ...(row?.consultants || [])].map((role) => `${role.label} ${role.value}`).join(' ');
-    }).join(' ')}`.toLocaleLowerCase('en-GB');
+    const roles = entries.flatMap(entry => entry.roles).map(role => role.label + ' ' + role.value);
+    const text = [dateLabel(day), ...roles].join(' ').toLocaleLowerCase('en-GB');
     return text.includes(query) || query.split(/\s+/).every((term) => text.includes(term));
   }
 
@@ -549,23 +579,24 @@
     return text.split(pattern).map((part) => terms.some((term) => part.toLocaleLowerCase('en-GB') === term.toLocaleLowerCase('en-GB')) ? `<mark>${escapeHtml(part)}</mark>` : escapeHtml(part)).join('');
   }
 
-  function renderSearchResults(query, matchingDays) {
-    ui.searchResults.hidden = false;
-    const daysWithRota = matchingDays.filter((day) => sitesShown().some((trust) => findOnDate(trust, day)));
-    const shown = showAllSearchResults ? daysWithRota : daysWithRota.slice(0, 12);
-    const rows = shown.map((day) => {
+  function renderSearchResults(query, matches) {
+    const shown = showAllSearchResults ? matches : matches.slice(0, 12);
+    const rows = shown.map(({ day, entries }) => {
       const weekend = [0, 6].includes(keyToDate(day).getUTCDay());
-      const summaries = sitesShown().map((trust) => {
-        const row = findOnDate(trust, day);
-        if (!row) return '';
-        const matches = [...row.registrars, ...row.consultants].filter((role) => safeText(role.value));
-        if (!matches.length) return '';
-        return `<span class="search-trust"><strong>${escapeHtml(trust)}:</strong> ${matches.map((role) => `${escapeHtml(role.label)} ${highlightMatch(role.value, query)}`).join(' · ')}</span>`;
+      const summaries = entries.map(({ trust, roles }) => {
+        return `<span class="search-trust"><strong>${escapeHtml(trust)}:</strong> ${roles.map((role) => `${escapeHtml(role.label)} ${highlightMatch(role.value, query)}`).join(' · ')}</span>`;
       }).filter(Boolean).join(' ');
       return `<button class="search-result${weekend ? ' is-weekend' : ''}" type="button" aria-haspopup="dialog" data-search-date="${day}"><span class="search-result-date">${highlightMatch(dateLabel(day), query)}</span><span class="search-result-roles">${summaries || '<span class="role-empty">Rota entry</span>'}</span></button>`;
     }).join('');
-    const more = daysWithRota.length > shown.length ? `<button class="search-result-more" type="button" id="show-all-results">Show all ${daysWithRota.length} matching dates</button>` : '';
-    ui.searchResults.innerHTML = `<p class="search-result-count">${daysWithRota.length} rota match${daysWithRota.length === 1 ? '' : 'es'}${matchingDays.length !== daysWithRota.length ? ` · ${matchingDays.length} matching date${matchingDays.length === 1 ? '' : 's'}` : ''}</p>${rows || '<p class="no-results">No matching rota entries found.</p>'}${more}`;
+    const more = matches.length > shown.length ? `<button class="search-result-more" type="button" id="show-all-results">Show all ${matches.length} matching dates</button>` : '';
+    const count = `${matches.length} match${matches.length === 1 ? '' : 'es'}`;
+    if ($('search-count').textContent !== count) $('search-count').textContent = count;
+    const empty = hidePast.checked ? 'No current or upcoming shifts found. Turn off “Hide past shifts” to include earlier cover.' : 'No matching rota entries found.';
+    const markup = (rows || '<p class="no-results">' + empty + '</p>') + more;
+    // Leave focused results alone when the clock ticks but the shifts have not changed.
+    if (markup === lastSearchMarkup) return;
+    lastSearchMarkup = markup;
+    ui.searchResults.innerHTML = markup;
     ui.searchResults.querySelectorAll('[data-search-date]').forEach((button) => {
       button.addEventListener('click', () => {
         openDay(button.dataset.searchDate);
@@ -806,6 +837,11 @@
     if (ui.defaultSiteFilterSetting.value !== 'BOTH') ui.defaultSiteFilterSetting.value = ui.firstSiteSetting.value;
   });
   ui.refresh.addEventListener('click', refreshData);
+  hidePast.addEventListener('change', () => {
+    try { localStorage.setItem(pastFilterKey, String(hidePast.checked)); } catch {}
+    showAllSearchResults = false;
+    renderMonth();
+  });
   ui.search.addEventListener('input', renderMonth);
   ui.clearSearch.addEventListener('click', () => { ui.search.value = ''; renderMonth(); ui.search.focus(); });
   ui.settings.addEventListener('click', openSettings);
@@ -840,6 +876,7 @@
   window.addEventListener('online', () => { ui.network.textContent = 'Back online'; refreshData(); });
   window.addEventListener('offline', updateFreshness);
   window.addEventListener('focus', () => {
+    if (!ui.monthView.hidden && lastMonthQuery && hidePast.checked) renderMonth();
     if (!lastFetch || Date.now() - lastFetch > (Number(config.refreshEveryMs) || 300000)) refreshData();
   });
   window.setInterval(() => {
@@ -868,7 +905,11 @@
   let listDay = todayKey();
   window.setInterval(() => {
     renderNow();
-    if (listDay !== todayKey()) { listDay = todayKey(); renderMonth(); }
+    const today = todayKey();
+    if (listDay !== today || (!ui.monthView.hidden && lastMonthQuery && hidePast.checked)) {
+      listDay = today;
+      renderMonth();
+    }
     updateFreshness();
   }, 60000);
 })();
