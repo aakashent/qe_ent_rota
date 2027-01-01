@@ -1,4 +1,4 @@
-const CACHE_NAME = 'oncall-shell-v12';
+const CACHE_NAME = 'oncall-shell-v14';
 const APP_FILES = ['./', './index.html', './widget-setup.html', './widget.js', './styles.css', './config.js', './app.js', './manifest.webmanifest', './robots.txt', './icons/apple-touch-icon.png', './icons/icon-192.png', './icons/icon-512.png'];
 
 self.addEventListener('install', (event) => {

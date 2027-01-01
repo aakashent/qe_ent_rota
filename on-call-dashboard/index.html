@@ -3,7 +3,7 @@
   <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-    <meta name="theme-color" content="#0f1517">
+    <meta name="theme-color" content="#f2f4f8">
     <meta name="description" content="Current and upcoming hospital on-call rotas.">
     <meta name="robots" content="noindex, nofollow, noarchive, nosnippet, noimageindex">
     <meta name="googlebot" content="noindex, nofollow, noarchive, nosnippet, noimageindex">
@@ -17,122 +17,98 @@
     <link rel="icon" type="image/png" sizes="512x512" href="./icons/icon-512.png">
     <script>(function(){try{var t=localStorage.getItem('oncall:theme');if(t==='light'||t==='dark')document.documentElement.dataset.theme=t}catch(e){}})();</script>
     <link rel="stylesheet" href="./styles.css">
-    <link rel="preconnect" href="https://fonts.googleapis.com">
-    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-    <link href="https://fonts.googleapis.com/css2?family=Source+Serif+4:opsz,wght@8..60,400;8..60,600&family=Inter:wght@400;500;600;700&family=IBM+Plex+Mono:wght@400&display=swap" rel="stylesheet">
-    <title>On call</title>
+    <title>ENT on call</title>
   </head>
   <body>
-    <div class="app-shell">
-      <header class="topbar">
-        <a class="brand" href="./" aria-label="On call home">
-          <span class="brand-mark" aria-hidden="true">OC</span>
-          <span>On call</span>
-        </a>
-        <div class="topbar-actions">
-          <span id="network-state" class="network-state" aria-live="polite">Loading rota…</span>
-          <button id="theme-button" class="theme-button" type="button" aria-label="Colour theme: Auto" title="Colour theme: Auto">Auto</button>
-          <button id="settings-button" class="theme-button" type="button" aria-haspopup="dialog">Settings</button>
-          <button id="install-button" class="install-button" type="button" hidden>Install</button>
+    <main>
+      <header class="line">
+        <div class="logo"><div class="brand"><svg viewBox="0 0 28 28" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 10h19l-5-5M24 18H5l5 5"/></svg></div><h1>ENT on call</h1></div>
+        <div class="flex">
+          <button id="install-button" hidden>Install</button>
+          <button id="settings-button" class="icon" aria-label="Settings" aria-haspopup="dialog"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3.4"/><path d="m10 2-.5 2.4-2 .9-2.2-1.2-2.6 3.6L4.4 10v3.9l-1.7 2.4 2.6 3.6 2.2-1.2 2 .9L10 22h4l.5-2.4 2-.9 2.2 1.2 2.6-3.6-1.7-2.4V10l1.7-2.3-2.6-3.6-2.2 1.2-2-.9L14 2Z"/></svg></button>
         </div>
       </header>
-
-      <main>
-        <section class="intro" aria-labelledby="page-title">
-          <div>
-            <p class="eyebrow">HOSPITAL ROTAS</p>
-            <h1 id="page-title">On-call cover</h1>
-            <p id="today-label" class="today-label"></p>
+      <nav class="segments" aria-label="Rota view">
+        <button id="now-tab" aria-pressed="true" aria-controls="now-view">Now</button>
+        <button id="month-tab" aria-pressed="false" aria-controls="month-view">Rota</button>
+      </nav>
+      <div class="line date-head">
+        <div>
+          <h2 id="current-date-heading">Today</h2>
+          <p id="today-label" class="flex shift"></p>
+        </div>
+        <button class="status updated-pill" id="refresh-button" aria-label="Refresh rota" title="Refresh rota">
+          <span aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M20 10a8 8 0 1 0 0 5M20 4v6h-6"/></svg></span>
+          <span id="updated-label">Checking…</span>
+        </button>
+      </div>
+      <div id="network-state" role="status" aria-live="polite"></div>
+      <section id="now-view" aria-labelledby="now-tab">
+        <div id="now-rota-list" class="cards"></div>
+      </section>
+      <section id="month-view" class="list" aria-labelledby="month-tab" hidden>
+        <div class="line">
+          <div class="search"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="10.5" cy="10.5" r="7.5"/><path d="m16 16 5 5"/></svg>
+            <input id="search-input" type="search" placeholder="Search names or dates" aria-label="Search names or dates" autocomplete="off">
+            <button id="clear-search" aria-label="Clear search" hidden><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="m6 6 12 12M6 18 18 6"/></svg></button>
           </div>
-          <div class="updated-pill" aria-live="polite">
-            <span class="live-dot" aria-hidden="true"></span>
-            <span id="updated-label">Checking for updates</span>
-          </div>
-        </section>
+          <button id="date-selection-toggle" class="icon calendarbtn" aria-label="Choose date" aria-haspopup="dialog"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5" width="18" height="16" rx="3"/><path d="M7 3v4M17 3v4M3 10h18M8 14h.1m4 0h.1m4 0h.1M8 17h.1m4 0h.1"/></svg></button>
+        </div>
+        <div id="next-days-filter" class="filter" role="group" aria-label="Hospital filter">
+          <button data-next-filter="BOTH">Both</button>
+          <button data-next-filter="HGS">HGS</button>
+          <button data-next-filter="QE">QE</button>
+          <button id="next-days-toggle" class="right">Today</button>
+        </div>
+        <div id="search-results" aria-live="polite" hidden></div>
+        <div id="next-days-list"></div>
+      </section>
+      <footer class="notice">UK time <span aria-hidden="true">·</span> <a href="./widget-setup.html">iPhone widget</a></footer>
+    </main>
 
-        <nav class="view-switch" role="tablist" aria-label="Rota view">
-          <button id="now-tab" class="view-tab is-active" type="button" role="tab" aria-selected="true" aria-controls="now-view">Now</button>
-          <button id="month-tab" class="view-tab" type="button" role="tab" aria-selected="false" aria-controls="month-view">Coming month</button>
-        </nav>
+    <dialog id="date-selection-content" aria-labelledby="calendar-heading">
+      <div class="line"><h2 id="calendar-heading">Choose date</h2>
+        <div class="daytools"><button id="pick-today">Today</button><button id="close-calendar" class="icon" aria-label="Close calendar"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="m6 6 12 12M6 18 18 6"/></svg></button></div>
+      </div>
+      <div id="calendar-warning"></div>
+      <div class="month-calendar" aria-label="Dates in the coming months">
+        <div class="calendar-month-nav">
+          <button id="previous-month" class="calendar-nav-button" type="button" aria-label="Previous month"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="m15 6-6 6 6 6"/></svg></button>
+          <button id="calendar-month-label" class="calendar-month-label" type="button" aria-haspopup="dialog" aria-expanded="false" aria-controls="calendar-month-picker"><span id="calendar-month-text"></span><span class="calendar-month-chevron" aria-hidden="true"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6"/></svg></span></button>
+          <button id="next-month" class="calendar-nav-button" type="button" aria-label="Next month"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="m9 6 6 6-6 6"/></svg></button>
+        </div>
+        <div id="calendar-month-picker" class="calendar-month-picker" role="dialog" aria-label="Choose month and year" hidden>
+          <div class="calendar-picker-head"><label for="calendar-year-select">Year</label><select id="calendar-year-select" class="calendar-year-select" aria-label="Choose year"></select></div>
+          <div id="calendar-month-options" class="calendar-month-options" role="group" aria-label="Choose month"></div>
+          <div class="calendar-picker-actions"><button id="calendar-today" type="button" class="calendar-picker-today">Today</button><button id="calendar-picker-close" type="button" class="calendar-picker-close">Close</button></div>
+        </div>
+        <div class="calendar-weekdays" aria-hidden="true"><span>M</span><span>T</span><span>W</span><span>T</span><span>F</span><span>S</span><span>S</span></div>
+        <div id="month-date-grid" class="calendar-grid" role="group" aria-label="Select a date"></div>
+      </div>
+    </dialog>
 
-        <section id="now-view" class="view-panel" role="tabpanel" aria-labelledby="now-tab">
-          <div class="section-heading">
-            <div>
-              <p class="eyebrow">ON CALL ROTA DAY</p>
-              <h2 id="current-date-heading">Today</h2>
-            </div>
-            <button id="refresh-button" class="refresh-button" type="button" aria-label="Refresh rota data">
-              <span aria-hidden="true">↻</span><span>Refresh</span>
-            </button>
-          </div>
-          <div id="now-rota-list" class="rota-list" aria-live="polite"></div>
-        </section>
-
-        <section id="month-view" class="view-panel" role="tabpanel" aria-labelledby="month-tab" hidden>
-          <div class="section-heading month-heading">
-            <div>
-              <p class="eyebrow">PLAN AHEAD</p>
-              <h2 id="month-title">Coming month</h2>
-            </div>
-          </div>
-          <section class="date-selection">
-            <button id="date-selection-toggle" class="date-selection-toggle" type="button" aria-expanded="false" aria-controls="date-selection-content">
-              <span>Search or select date</span><span class="trust-chevron" aria-hidden="true">⌄</span>
-            </button>
-            <div id="date-selection-content" hidden>
-              <p id="month-caption" class="month-caption">Tap a date to see who is on call</p>
-              <label class="search-box month-search-box">
-                <span class="sr-only">Search dates or names</span>
-                <span class="search-icon" aria-hidden="true">⌕</span>
-                <input id="search-input" type="search" placeholder="Search names or dates" autocomplete="off">
-                <button id="clear-search" class="clear-search" type="button" aria-label="Clear search" hidden>×</button>
-              </label>
-              <div id="search-results" class="search-results" aria-live="polite" hidden></div>
-              <div class="month-calendar" aria-label="Dates in the coming months">
-                <div class="calendar-month-nav">
-                  <button id="previous-month" class="calendar-nav-button" type="button" aria-label="Previous month">‹</button>
-                  <button id="calendar-month-label" class="calendar-month-label" type="button" aria-haspopup="dialog" aria-expanded="false" aria-controls="calendar-month-picker"><span id="calendar-month-text"></span><span class="calendar-month-chevron" aria-hidden="true">⌄</span></button>
-                  <button id="next-month" class="calendar-nav-button" type="button" aria-label="Next month">›</button>
-                </div>
-                <div id="calendar-month-picker" class="calendar-month-picker" role="dialog" aria-label="Choose month and year" hidden>
-                  <div class="calendar-picker-head"><label for="calendar-year-select">Year</label><select id="calendar-year-select" class="calendar-year-select" aria-label="Choose year"></select></div>
-                  <div id="calendar-month-options" class="calendar-month-options" role="group" aria-label="Choose month"></div>
-                  <div class="calendar-picker-actions"><button id="calendar-today" type="button" class="calendar-picker-today">Today</button><button id="calendar-picker-close" type="button" class="calendar-picker-close">Close</button></div>
-                </div>
-                <div class="calendar-weekdays" aria-hidden="true"><span>M</span><span>T</span><span>W</span><span>T</span><span>F</span><span>S</span><span>S</span></div>
-                <div id="month-date-grid" class="calendar-grid" role="group" aria-label="Select a date"></div>
-              </div>
-      <section class="selected-day" aria-live="polite">
-                <div class="selected-date-nav">
-                  <button id="previous-date" class="calendar-nav-button" type="button" aria-label="Previous date">‹</button>
-                  <h3 id="selected-date-title" class="selected-date-title"></h3>
-                  <button id="next-date" class="calendar-nav-button" type="button" aria-label="Next date">›</button>
-                </div>
-                <div id="month-rota-list" class="month-rota-list"></div>
-              </section>
-            </div>
-          </section>
-          <section class="next-days">
-            <button id="next-days-toggle" class="next-days-toggle" type="button" aria-expanded="false" aria-controls="next-days-list">30-day look ahead<span class="trust-chevron" aria-hidden="true">⌄</span></button>
-            <div id="next-days-filter" class="site-filter" role="group" aria-label="Filter 30-day look ahead" hidden>
-              <button type="button" data-next-filter="BOTH" aria-pressed="false">Both</button>
-              <button type="button" data-next-filter="HGS" aria-pressed="false">HGS</button>
-              <button type="button" data-next-filter="QE" aria-pressed="false">QE</button>
-            </div>
-            <div id="next-days-list" class="next-days-list" hidden></div>
-          </section>
-        </section>
-      </main>
-
-      <footer class="footer">
-        <span>Times shown in UK local time</span>
-        <span class="footer-actions"><a class="text-button" href="./widget-setup.html">iPhone widget</a><button id="footer-refresh" class="text-button" type="button">Refresh rota</button></span>
-      </footer>
-    </div>
+    <dialog id="sheet" aria-labelledby="day-title">
+      <div class="line">
+        <h2 id="day-title">Shifts</h2>
+        <div class="daytools">
+          <button id="go-today">Today</button>
+          <button id="jump-date" class="icon" aria-label="Choose another date"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5" width="18" height="16" rx="3"/><path d="M7 3v4M17 3v4M3 10h18M8 14h.1m4 0h.1m4 0h.1M8 17h.1m4 0h.1"/></svg></button>
+          <button id="close-day" class="icon" aria-label="Close shifts" autofocus><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="m6 6 12 12M6 18 18 6"/></svg></button>
+        </div>
+      </div>
+      <div class="daynav" role="group" aria-label="Browse rota dates">
+        <button id="previous-date" aria-label="Previous day"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="m15 6-6 6 6 6"/></svg></button>
+        <time id="selected-date-title" aria-live="polite" aria-atomic="true"></time>
+        <button id="next-date" aria-label="Next day"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="m9 6 6 6-6 6"/></svg></button>
+      </div>
+      <div id="sheet-warning"></div>
+      <div id="month-rota-list"></div>
+    </dialog>
 
     <dialog id="settings-dialog" class="settings-dialog" aria-labelledby="settings-title">
-      <div class="settings-head"><h2 id="settings-title">Rota settings</h2><button id="close-settings" class="dialog-close" type="button" aria-label="Close settings">×</button></div>
-      <label class="settings-field" for="default-site-filter-setting"><span>Default 30-day view</span><select id="default-site-filter-setting"><option value="BOTH">Both</option><option value="HGS">HGS</option><option value="QE">QE</option></select></label>
+      <div class="line"><h2 id="settings-title">Rota settings</h2><button id="close-settings" class="icon" type="button" aria-label="Close settings"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="m6 6 12 12M6 18 18 6"/></svg></button></div>
+      <label class="settings-field" for="theme-button"><span>Appearance</span><select id="theme-button"><option value="auto">Automatic</option><option value="light">Light</option><option value="dark">Dark</option></select></label>
+      <label class="settings-field" for="default-site-filter-setting"><span>Default rota view</span><select id="default-site-filter-setting"><option value="BOTH">Both</option><option value="HGS">HGS</option><option value="QE">QE</option></select></label>
       <label class="settings-field" for="first-site-setting"><span>When showing both, list first</span><select id="first-site-setting"><option value="HGS">HGS</option><option value="QE">QE</option></select></label>
       <fieldset class="settings-fieldset"><legend>Open by default</legend>
         <label><input id="qe-open-setting" type="checkbox"> QE</label>
