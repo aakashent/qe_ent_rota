@@ -60,6 +60,13 @@
           <button data-next-filter="QE">QE</button>
           <button id="next-days-toggle" class="right">Today</button>
         </div>
+        <div id="search-options" hidden>
+          <span id="search-count" role="status" aria-atomic="true"></span>
+          <label class="past-filter" for="hide-past-shifts">
+            Hide past shifts
+            <input type="checkbox" role="switch" id="hide-past-shifts" aria-controls="search-results" checked>
+          </label>
+        </div>
         <div id="search-results" aria-live="polite" hidden></div>
         <div id="next-days-list"></div>
       </section>
