@@ -24,7 +24,20 @@ The workbook and each source tab must be accessible to the published page. The s
 
 The consultant rota provides QE First On Call for QE and BHH Daytime/Overnight for HGS. Consultant day/night values are kept distinct when they differ. The Solihull on-call column is ignored.
 
-Cell values may specify timed changes, for example `Name / after 1pm Other Name` or `Name until 13:00 / from 14:00 Other Name`. The live cover view follows those handovers. Standard day/night switching is set to 08:00 and 17:00 in `config.js`.
+### Timed cover in a single cell
+
+Examples (all names are illustrative). Times are UK local time; the new person takes over at the stated minute.
+
+- `Alex A/ Blair B after 5pm` or `Alex A / after 5pm Blair B`: Alex A until 17:00, then Blair B.
+- `Alex A 8-12, Blair B 12- 5pm / Casey C After 5pm (LOCUM)`: changes at noon and 17:00, retaining the locum note.
+- `17:00 - 19:00 Alex A, then Blair B`: Alex A from 17:00, Blair B from 19:00. This does **not** identify anyone before 17:00 in a full-day cell. In a night column the separate daytime entry still applies before 17:00.
+- `Alex A until 13:00 / from 14:00 Blair B`: 13:00–14:00 is **not** assigned to either person.
+
+A full rota day is 08:00 to 08:00 the next day. Separate day/night columns use 08:00–17:00 and 17:00–08:00. Times before 08:00 belong to the following morning. Use 24-hour times or explicit am/pm where possible. Bare hours in ranges are resolved only when the column limits and sequence allow a single reading. For gaps, overlapping times and ambiguous timed entries look for **Check rota entry** and verify the original wording on the expanded website. This is a rule-based reader, not a validator for all possible free text.
+
+The widget is copied into Scriptable, not automatically updated. After deploying changes, copy a fresh script from the widget setup page into the existing script. iOS controls when widgets refresh; the displayed time may lag a handover.
+
+The website and standalone widget embed the same marked parser block. Keep the blocks identical and run `node --test tests/timed-cover.test.cjs` from the repository root before release.
 
 ## Run locally
 

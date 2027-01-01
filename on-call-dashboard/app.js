@@ -210,80 +210,21 @@
 
   function safeText(value) { return String(value || '').trim(); }
 
-  const coverCache = new Map();
-  const START_RE = /^(?:after|from|post)\s+(\d{1,2}(?:[:.]?\d{2})?\s*(?:[ap]m)?)\s*[:,\-\u2013]?\s*(.+)$/i;
-  const END_RE = /^(.+?)\s*(?:until|till|before)\s+(\d{1,2}(?:[:.]?\d{2})?\s*(?:[ap]m)?)\s*$/i;
-
-  function parseClock(value) {
-    const match = String(value).trim().match(/^(\d{1,2})(?:[:.]?(\d{2}))?\s*([ap]m)?$/i);
-    if (!match || (match[2] === undefined && !match[3])) return null;
-    let hour = Number(match[1]);
-    const minute = match[2] ? Number(match[2]) : 0;
-    if (match[3]) {
-      if (hour < 1 || hour > 12) return null;
-      hour = (hour % 12) + (match[3].toLowerCase() === 'pm' ? 12 : 0);
-    }
-    return hour < 24 && minute < 60 ? hour * 60 + minute : null;
-  }
-
-  function rotaMinute(value) {
-    const start = (Number(config.dayStartHour) || 8) * 60;
-    return value < start ? value + 1440 : value;
-  }
-
-  function coverSegments(value) {
-    const raw = safeText(value);
-    if (coverCache.has(raw)) return coverCache.get(raw);
-    let segments = [];
-    let ok = true;
-    let nextFrom = -Infinity;
-    raw.split('/').map((part) => part.trim()).filter(Boolean).forEach((part) => {
-      if (!ok) return;
-      let match = part.match(START_RE);
-      if (match) {
-        const time = parseClock(match[1]);
-        if (time === null) { ok = false; return; }
-        segments.push({ name: match[2].trim(), from: rotaMinute(time) });
-        nextFrom = -Infinity;
-        return;
-      }
-      match = part.match(END_RE);
-      if (match) {
-        const time = parseClock(match[2]);
-        if (time === null) { ok = false; return; }
-        segments.push({ name: match[1].trim(), from: nextFrom });
-        nextFrom = rotaMinute(time);
-        return;
-      }
-      if (segments.length && nextFrom === -Infinity) { ok = false; return; }
-      segments.push({ name: part, from: nextFrom });
-      nextFrom = -Infinity;
-    });
-    if (!ok || segments.length < 2 || segments[0]?.from !== -Infinity) segments = [{ name: raw, from: -Infinity }];
-    else segments.sort((a, b) => a.from - b.from);
-    coverCache.set(raw, segments);
-    return segments;
-  }
+  const cover = createCoverParser((Number(config.dayStartHour) || 8) * 60, (Number(config.nightStartHour) || 17) * 60);
 
   function displayTime(value) { return `${String(Math.floor((value % 1440) / 60)).padStart(2, '0')}:${String(value % 60).padStart(2, '0')}`; }
 
-  function coverAt(value, minute) {
-    const segments = coverSegments(value);
-    let selected = segments[0];
-    for (const segment of segments) if (segment.from <= minute) selected = segment;
-    return selected?.name || '';
-  }
-
-  function namesHtml(value) {
-    const safe = safeText(value);
-    if (!safe) return '<span class="role-empty">No entry</span>';
-    if (/^#N\/A$/i.test(safe)) return '<span class="role-empty">—</span>';
-    const segments = coverSegments(safe);
-    if (segments.length === 1) return escapeHtml(safe);
-    return segments.map((segment, index) => {
-      const timing = index === 0 ? `Until ${displayTime(segments[index + 1].from)}` : `From ${displayTime(segment.from)}`;
-      return `<span class="cover-part"><span class="handover-note">${timing}</span>${escapeHtml(segment.name)}</span>`;
-    }).join('<span class="cover-separator" aria-hidden="true"> · </span>');
+  function namesHtml(value, label = '') {
+    const raw = safeText(value);
+    if (!raw) return '<span class="role-empty">No entry</span>';
+    if (missingRotaValue(raw)) return '<span class="role-empty">—</span>';
+    if (raw === cover.check) return '<strong>Check rota entry</strong>';
+    const parts = cover.segments(raw, label);
+    if (parts.length === 1 && !parts[0].check && parts[0].name === raw) return escapeHtml(raw);
+    const shifts = parts.map((p) =>
+      `<span class="cover-part"><span class="handover-note">${cover.timing(p)}</span>${escapeHtml(p.name)}</span>`
+    ).join('<span class="cover-separator" aria-hidden="true"> · </span>');
+    return shifts + `<span class="cover-part"><span class="handover-note">Original entry</span>${escapeHtml(raw)}</span>`;
   }
 
   function escapeHtml(value) {
@@ -301,7 +242,7 @@
     const choose = (roles) => {
       const split = roles.filter((role) => /\b(day|night)\b/i.test(role.label));
       const selected = split.length ? split.filter((role) => new RegExp(`\\b${slot}\\b`, 'i').test(role.label)) : roles;
-      return selected.map((role) => ({ label: role.label, value: coverAt(role.value, timeInRotaDay) })).filter((role) => safeText(role.value));
+      return selected.map((role) => ({ label: role.label, value: cover.at(role.value, timeInRotaDay, role.label) })).filter((role) => safeText(role.value));
     };
     return [...choose(row.registrars), ...choose(row.consultants)];
   }
@@ -312,13 +253,14 @@
     const roleKey = (label) => label.replace(/\s+(day|night)$/i, '');
     const baseline = new Map(current.map((role) => [roleKey(role.label), role]));
     const handovers = new Map();
+    let ended = false;
     const maxMinutes = 7 * 24 * 60;
     for (let offset = 1; offset <= maxMinutes; offset += 1) {
       const total = clock.minute + offset;
       const day = addDays(clock.day, Math.floor(total / 1440));
       const minute = total % 1440;
       const next = activeAssignments(trust, day, minute);
-      if (!next) return { current, next: null, ended: true };
+      if (!next) { ended = true; break; }
       const nextByLabel = new Map(next.map((role) => [roleKey(role.label), role]));
       for (const [label, role] of baseline) {
         if (!handovers.has(label) && nextByLabel.get(label)?.value !== role.value) handovers.set(label, { day, minute });
@@ -329,7 +271,7 @@
     const next = at ? activeAssignments(trust, at.day, at.minute) : null;
     const nextByLabel = new Map((next || []).map((role) => [roleKey(role.label), role]));
     const changed = at ? [...handovers.keys()].filter((label) => handovers.get(label).day === at.day && handovers.get(label).minute === at.minute).map((label) => ({ label, value: nextByLabel.get(label)?.value || '' })) : [];
-    return { current, next, changed, unchanged: [...baseline.keys()].filter((label) => !changed.some((role) => role.label === label)), at, handovers: Object.fromEntries(handovers), ended: false };
+    return { current, next, changed, unchanged: [...baseline.keys()].filter((label) => !changed.some((role) => role.label === label)), at, handovers: Object.fromEntries(handovers), ended };
   }
 
   function handoverWhen(at, today) {
@@ -351,9 +293,9 @@
       const content = entries.map((role) => {
         const key = role.label.replace(/\s+(day|night)$/i, '');
         const until = snapshot.handovers?.[key];
-        const untilText = until ? `Until ${handoverWhen(until, today)}` : snapshot.ended ? 'Until the rota ends' : 'No change in the next 7 days';
+        const untilText = role.value === cover.check ? 'Verify against the original entry below' : until ? `Until ${handoverWhen(until, today)}` : snapshot.ended ? 'Until the rota ends' : 'No change in the next 7 days';
         const detail = role.label.replace(/\b(registrars?|spr|reg|st[1-8])\b/ig, '').trim() || 'Cover';
-        return `<div class="snapshot-assignment"><p class="snapshot-assignment-label">${escapeHtml(detail)}</p><p class="snapshot-role-name">${namesHtml(role.value)}</p><p class="snapshot-role-until">${escapeHtml(untilText)}</p></div>`;
+        return `<div class="snapshot-assignment"><p class="snapshot-assignment-label">${escapeHtml(detail)}</p><p class="snapshot-role-name">${namesHtml(role.value, role.label)}</p><p class="snapshot-role-until">${escapeHtml(untilText)}</p></div>`;
       }).join('') || '<p class="role-empty snapshot-empty">No rota column</p>';
       return `<div class="snapshot-role-group"><p class="snapshot-group-title">${title}</p>${content}</div>`;
     }).join('');
@@ -413,7 +355,7 @@
       body = `${currentSnapshot ? currentSnapshotHtml(trust, currentSnapshot, todayKey()) + '<p class="full-rota-label">Full rota for this rota day</p>' : ''}<div class="role-grid">${groups.map((group) => `<div class="role-card"><p class="role-label">${group.title}</p>${group.roles.length ? group.roles.map((role) => {
         const slot = /\bnight\b/i.test(role.label) ? `${String(nightStart / 60).padStart(2, '0')}:00–${String(dayStart / 60).padStart(2, '0')}:00` : /\bday\b/i.test(role.label) ? `${String(dayStart / 60).padStart(2, '0')}:00–${String(nightStart / 60).padStart(2, '0')}:00` : '';
         const detail = role.label.replace(/\b(registrars?|spr|reg|st[1-8]|consultant)\b/ig, '').trim() || 'Cover';
-        return `<div class="role-assignment"><p class="role-assignment-label">${escapeHtml(detail)}${slot ? `<span class="role-period">${slot}</span>` : ''}</p><p class="role-name">${namesHtml(role.value)}</p></div>`;
+        return `<div class="role-assignment"><p class="role-assignment-label">${escapeHtml(detail)}${slot ? `<span class="role-period">${slot}</span>` : ''}</p><p class="role-name">${namesHtml(role.value, role.label)}</p></div>`;
       }).join('') : `<p class="role-name role-empty">No ${group.title.toLocaleLowerCase('en-GB').replace(/s$/, '')} column</p>`}</div>`).join('')}</div>`;
     }
     return `<article class="trust-card${collapsed ? ' is-collapsed' : ''}" data-trust="${trust}">
@@ -532,31 +474,13 @@
 
   function missingRotaValue(value) { return !safeText(value) || /^#N\/A$/i.test(safeText(value)); }
 
-  function compactCoverHtml(value) {
+  function compactCoverHtml(value, label = '') {
     const raw = safeText(value);
     if (missingRotaValue(raw)) return '<span class="lookahead-dash">—</span>';
-    const parsed = coverSegments(raw);
-    let periods;
-    if (parsed.length > 1) {
-      periods = parsed.map((part, index) => ({
-        name: part.name,
-        label: index === 0 ? `Until ${displayTime(parsed[index + 1].from)}` : `From ${displayTime(part.from)}`
-      }));
-    } else {
-      const time = '(\\d{1,2}(?:[:.]\\d{2})?)';
-      const slotPattern = new RegExp(`^\\s*${time}\\s*[-–]\\s*${time}\\s+(.+?)\\s*$`);
-      const slots = raw.split(/;|\n+/).map((part) => part.trim()).filter(Boolean).map((part) => {
-        const match = part.match(slotPattern);
-        if (!match) return null;
-        const from = parseClock(match[1]), to = parseClock(match[2]);
-        return from === null || to === null ? null : { from, to, name: match[3] };
-      });
-      periods = slots.length > 1 && slots.every(Boolean) ? slots.map((part, index) => ({
-        name: part.name,
-        label: index === 0 ? `Until ${displayTime(part.to)}` : `From ${displayTime(part.from)}`
-      })) : [{ name: raw, label: '' }];
-    }
-    return periods.map((part) => `<span class="consultant-period">${part.label ? `<span class="consultant-period-time">${escapeHtml(part.label)}</span>` : ''}<span>${escapeHtml(part.name)}</span></span>`).join('');
+    const parsed = cover.segments(raw, label);
+    if (parsed.some(p => p.check)) return `<span>${cover.check}: ${escapeHtml(raw)}</span>`;
+    if (parsed.length === 1 && parsed[0].name === raw) return `<span>${escapeHtml(raw)}</span>`;
+    return parsed.map(p => `<span class="consultant-period"><span class="consultant-period-time">${cover.timing(p)}</span><span>${escapeHtml(p.name)}</span></span>`).join('');
   }
 
   function compactConsultantsHtml(roles) {
@@ -565,10 +489,10 @@
     if (day && night) {
       if (missingRotaValue(day.value) && missingRotaValue(night.value)) return '<span class="lookahead-dash">—</span>';
       if (!missingRotaValue(day.value) && !missingRotaValue(night.value) && safeText(day.value).toLocaleLowerCase('en-GB') === safeText(night.value).toLocaleLowerCase('en-GB')) return compactCoverHtml(day.value);
-      return `<span class="consultant-shift"><span class="consultant-shift-label">Day</span>${compactCoverHtml(day.value)}</span><span class="consultant-shift"><span class="consultant-shift-label">Night</span>${compactCoverHtml(night.value)}</span>`;
+      return `<span class="consultant-shift"><span class="consultant-shift-label">Day</span>${compactCoverHtml(day.value, day.label)}</span><span class="consultant-shift"><span class="consultant-shift-label">Night</span>${compactCoverHtml(night.value, night.label)}</span>`;
     }
     const usable = roles.filter((role) => safeText(role.value));
-    return usable.length ? usable.map((role) => compactCoverHtml(role.value)).join('') : '<span class="lookahead-dash">—</span>';
+    return usable.length ? usable.map((role) => compactCoverHtml(role.value, role.label)).join('') : '<span class="lookahead-dash">—</span>';
   }
 
   function compactRegistrarsHtml(roles) {
@@ -981,3 +905,125 @@
   refreshData();
   window.setInterval(renderNow, 60000);
 })();
+
+// BEGIN timed cover (also embedded in the standalone Scriptable widget)
+function createCoverParser(dayStart, nightStart) {
+  const cache = new Map();
+  const check = 'Check rota entry';
+  const clock = String.raw`\d{1,2}(?:[:.]?\d{2})?\s*(?:[ap]m)?`;
+  const range = `(${clock})\\s*[-–—]\\s*(${clock})`;
+  const beforeName = new RegExp(`^${range}(?:\\s*[:,–—-]\\s*|\\s+)(.+)$`, 'i');
+  const afterName = new RegExp(`^(.+?)\\s+${range}$`, 'i');
+  const starts = new RegExp(`^(?:after|from|post)\\s+(${clock})(?:\\s*[:,–—-]\\s*|\\s+)(.+)$`, 'i');
+  const suffix = new RegExp(`^(.+?)\\s+(after|from|post|until|till|before)\\s+(${clock})(\\s*\\([^()]*\\))?$`, 'i');
+  const timed = /\b(?:after|from|until|till|before|then)\b|\bpost\s*\d|\d\s*[-–—]\s*\d|\d[:.]\d|\b\d{3,4}\b|\d\s*[ap]m\b/i;
+
+  // Work in minutes since midnight of the rota date, including the next morning.
+  // Bare hours are only allowed in ranges; keep both readings until the other
+  // shifts and column boundaries rule out all but one.
+  function times(token, isEnd, allowBare) {
+    const m = token.trim().match(/^(\d{1,2})(?:[:.]?(\d{2}))?\s*([ap]m)?$/i);
+    if (!m) return [];
+    const h = Number(m[1]), mins = Number(m[2] || 0);
+    if (mins > 59 || h > 23) return [];
+    let hours = [h];
+    if (m[3]) {
+      if (h < 1 || h > 12) return [];
+      hours = [h % 12 + (m[3].toLowerCase() === 'pm' ? 12 : 0)];
+    } else if (!m[2]) {
+      if (!allowBare) return [];
+      if (h >= 1 && h <= 12 && !m[1].startsWith('0')) hours = [h % 12, h % 12 + 12];
+    }
+    return hours.map((hour) => {
+      const minute = hour * 60 + mins;
+      return minute < dayStart || (isEnd && minute === dayStart) ? minute + 1440 : minute;
+    });
+  }
+
+  function readPart(part) {
+    let m = part.match(beforeName);
+    if (m) return { name: m[3], start: times(m[1], false, true), end: times(m[2], true, true) };
+    m = part.match(afterName);
+    if (m) return { name: m[1], start: times(m[2], false, true), end: times(m[3], true, true) };
+    m = part.match(starts);
+    if (m) return { name: m[2], start: times(m[1], false, false) };
+    m = part.match(suffix);
+    if (m) {
+      const end = /^(until|till|before)$/i.test(m[2]);
+      const name = m[1] + (m[4] ? ' ' + m[4].trim() : '');
+      return { name, [end ? 'end' : 'start']: times(m[3], end, false) };
+    }
+    return { name: part };
+  }
+
+  function parse(raw, slot) {
+    const start = slot === 'night' ? nightStart : dayStart;
+    const end = slot === 'day' ? nightStart : dayStart + 1440;
+    const unknown = { name: check, check: true };
+    const fallback = [{ ...unknown, from: start, to: end }];
+    if (!timed.test(raw)) return [{ name: raw, from: start, to: end }];
+    if (raw.length > 1000) return fallback;
+    const parts = raw.split(/\s*(?:\/|;|,\s*(?:then\b)?|\bthen\b|\n+)\s*/i).map(readPart);
+    if (parts.length > 24 || parts.some(p =>
+      !p.name || timed.test(p.name) || !/[a-z]/i.test(p.name) || /\d/.test(p.name)
+    )) return fallback;
+
+    // A boundary may be stated on either side. Never infer a split between
+    // two untimed names, silently reorder entries or extend an explicit end.
+    let options = [[]];
+    for (const part of parts) {
+      const next = [];
+      for (const rows of options) {
+        const previous = rows[rows.length - 1];
+        if (previous && previous.to === null && !part.start) continue;
+        for (const from of part.start || [previous ? previous.to : start]) {
+          if (from < start || from >= end) continue;
+          if (previous && (from <= previous.from || (previous.to !== null && from < previous.to))) continue;
+          for (const to of part.end || [null]) {
+            if (to !== null && (to <= from || to > end)) continue;
+            const extended = rows.slice();
+            if (previous && previous.to === null) extended[extended.length - 1] = { ...previous, to: from };
+            extended.push({ name: part.name, from, to });
+            next.push(extended);
+            if (next.length > 64) return fallback;
+          }
+        }
+      }
+      options = next;
+    }
+    if (options.length !== 1) return fallback;
+    const segments = [];
+    let cursor = start;
+    for (const row of options[0]) {
+      if (row.from > cursor) segments.push({ ...unknown, from: cursor, to: row.from });
+      cursor = row.to || end;
+      segments.push({ ...row, to: cursor });
+    }
+    if (cursor < end) segments.push({ ...unknown, from: cursor, to: end });
+    return segments;
+  }
+
+  function segments(value, label = '') {
+    const raw = String(value == null ? '' : value).trim();
+    const slot = /\bnight\b/i.test(label) ? 'night' : /\bday\b/i.test(label) ? 'day' : 'full';
+    const key = slot + ':' + raw;
+    if (!cache.has(key)) {
+      if (cache.size >= 1024) cache.clear();
+      cache.set(key, parse(raw, slot));
+    }
+    return cache.get(key);
+  }
+
+  function at(value, minute, label) {
+    const time = minute < dayStart ? minute + 1440 : minute;
+    const row = segments(value, label).find(p => p.from <= time && time < p.to);
+    return row ? row.name : check;
+  }
+
+  function timing(part) {
+    const format = n => String(Math.floor(n % 1440 / 60)).padStart(2, '0') + ':' + String(n % 60).padStart(2, '0');
+    return format(part.from) + '–' + format(part.to);
+  }
+  return { segments, at, timing, check };
+}
+// END timed cover
